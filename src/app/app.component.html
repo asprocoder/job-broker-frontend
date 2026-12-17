@@ -1,0 +1,138 @@
+<main class="shell">
+  <header class="topbar">
+    <div>
+      <p class="eyebrow">JOB BROKER</p>
+      <h1>Job Broker</h1>
+      <p class="subtitle">Infrastructure monitoring dashboard</p>
+    </div>
+    <div class="header-actions">
+      <span class="updated" *ngIf="lastUpdated">Updated {{ lastUpdated | date:'shortTime' }}</span>
+      <button class="button secondary" type="button" (click)="refresh()">Refresh</button>
+    </div>
+  </header>
+
+  <div class="alert" *ngIf="error">{{ error }}</div>
+  <div class="loading" *ngIf="loading">Loading dashboard…</div>
+
+  <section class="metrics" *ngIf="!loading">
+    <article class="metric-card">
+      <span class="metric-label">Total infrastructure cost</span>
+      <strong>{{ costs.total_infrastructure_cost | currency:'USD' }}</strong>
+      <small>Recorded provider cost</small>
+    </article>
+    <article class="metric-card">
+      <span class="metric-label">Running nodes</span>
+      <strong>{{ runningNodes }}</strong>
+      <small>Ready / running</small>
+    </article>
+    <article class="metric-card">
+      <span class="metric-label">Queued jobs</span>
+      <strong>{{ queuedJobs }}</strong>
+      <small>Waiting for resources</small>
+    </article>
+    <article class="metric-card">
+      <span class="metric-label">Total jobs</span>
+      <strong>{{ jobs.length }}</strong>
+      <small>All recorded jobs</small>
+    </article>
+  </section>
+
+  <section class="panel submit-panel">
+    <div class="section-heading">
+      <div><p class="eyebrow">NEW WORKLOAD</p><h2>Submit a job</h2></div>
+    </div>
+    <form [formGroup]="jobForm" (ngSubmit)="submitJob()" class="job-form">
+      <label>Team
+        <input formControlName="team" placeholder="e.g. vision">
+      </label>
+      <label>GPUs
+        <select formControlName="gpus">
+          <option [ngValue]="1">1 GPU</option>
+          <option [ngValue]="2">2 GPUs</option>
+          <option [ngValue]="4">4 GPUs</option>
+          <option [ngValue]="8">8 GPUs</option>
+        </select>
+      </label>
+      <label>Estimated minutes
+        <input type="number" min="1" formControlName="estimated_minutes">
+      </label>
+      <label>Priority
+        <select formControlName="priority">
+          <option value="low">Low</option>
+          <option value="normal">Normal</option>
+          <option value="high">High</option>
+        </select>
+      </label>
+      <button class="button primary submit-button" type="submit" [disabled]="submitting">
+        {{ submitting ? 'Submitting…' : 'Submit job' }}
+      </button>
+    </form>
+    <p class="form-hint" *ngIf="jobForm.invalid && jobForm.touched">Enter a team, a valid GPU count (1, 2, 4 or 8), and a positive duration.</p>
+  </section>
+
+  <section class="panel">
+    <div class="section-heading">
+      <div><p class="eyebrow">WORKLOADS</p><h2>Job queue</h2></div>
+      <span class="count">{{ jobs.length }} jobs</span>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Job ID</th><th>Team</th><th>GPU</th><th>Priority</th><th>Status</th><th></th></tr></thead>
+        <tbody>
+          <tr *ngFor="let job of jobs; trackBy: trackByJob">
+            <td class="mono">{{ jobId(job) }}</td>
+            <td>{{ job.team }}</td>
+            <td>{{ job.gpus }}</td>
+            <td>{{ job.priority }}</td>
+            <td><span class="status" [class]=" 'status ' + job.status.toLowerCase() ">{{ job.status }}</span></td>
+            <td><button class="text-button" type="button" (click)="cancelJob(job)" *ngIf="job.status.toLowerCase() === 'queued' || job.status.toLowerCase() === 'running'">Cancel</button></td>
+          </tr>
+          <tr *ngIf="jobs.length === 0"><td colspan="6" class="empty">No jobs have been submitted.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="section-heading">
+      <div><p class="eyebrow">COMPUTE CAPACITY</p><h2>Nodes</h2></div>
+      <span class="count">{{ nodes.length }} nodes</span>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Node</th><th>Type</th><th>Team</th><th>GPU usage</th><th>Status</th></tr></thead>
+        <tbody>
+          <tr *ngFor="let node of nodes; trackBy: trackByNode">
+            <td class="mono">{{ node.id }}</td>
+            <td>{{ node.node_type }}</td>
+            <td>{{ node.team || '—' }}</td>
+            <td>
+              <div class="usage">
+                <span>{{ node.used_gpus }}/{{ node.total_gpus }}</span>
+                <div class="usage-track"><i [style.width.%]="node.total_gpus ? (node.used_gpus / node.total_gpus) * 100 : 0"></i></div>
+              </div>
+            </td>
+            <td><span class="status" [class]=" 'status ' + node.status.toLowerCase() ">{{ node.status }}</span></td>
+          </tr>
+          <tr *ngIf="nodes.length === 0"><td colspan="5" class="empty">No nodes are currently recorded.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="section-heading">
+      <div><p class="eyebrow">FINANCE</p><h2>Cost by team</h2></div>
+    </div>
+    <div class="cost-list" *ngIf="costs.teams.length; else noCosts">
+      <div class="cost-row" *ngFor="let item of costs.teams">
+        <div class="cost-meta"><strong>{{ item.team }}</strong><strong>{{ item.infrastructure_cost | currency:'USD' }}</strong></div>
+        <div class="cost-track"><i [style.width.%]="costWidth(item.infrastructure_cost)"></i></div>
+        <small *ngIf="item.gpu_hours !== undefined">{{ item.gpu_hours | number:'1.1-2' }} GPU-hours</small>
+      </div>
+    </div>
+    <ng-template #noCosts><p class="empty">No cost data is available yet.</p></ng-template>
+  </section>
+
+  <footer>Job Broker <span>Auto-refreshes every 5 seconds</span></footer>
+</main>
